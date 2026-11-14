@@ -1,7 +1,15 @@
 from __future__ import annotations
 
 from collections.abc import Hashable, Mapping, Sequence
+from enum import Enum
 from typing import Any
+
+
+class _FrozenContainer(Enum):
+    """Tags a frozen value with the container it came from."""
+
+    MAPPING = "mapping"
+    SEQUENCE = "sequence"
 
 
 def _freeze(obj: Any, depth: int = 10) -> Hashable:
@@ -9,10 +17,17 @@ def _freeze(obj: Any, depth: int = 10) -> Hashable:
         # already hashable, no need to freeze
         return obj
     elif isinstance(obj, Mapping):
+        # tag the container type so e.g. {} and [] don't freeze to the same value
         # sort keys so {"a":1,"b":2} == {"b":2,"a":1}
-        return tuple(sorted((k, _freeze(v, depth - 1)) for k, v in obj.items()))
+        return (
+            _FrozenContainer.MAPPING,
+            tuple(sorted((k, _freeze(v, depth - 1)) for k, v in obj.items())),
+        )
     elif isinstance(obj, Sequence):
-        return tuple(_freeze(x, depth - 1) for x in obj)
+        return (
+            _FrozenContainer.SEQUENCE,
+            tuple(_freeze(x, depth - 1) for x in obj),
+        )
     # numpy / pandas etc. can provide their own .tobytes()
     elif hasattr(obj, "tobytes"):
         return (
