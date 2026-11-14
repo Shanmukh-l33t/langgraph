@@ -29,6 +29,30 @@ def _validate_filter_key(key: str) -> None:
         )
 
 
+def _json_extract_predicate(query_key: str, operator: str) -> str:
+    """Return the ``json_extract(...) <operator>`` predicate for a filter key.
+
+    Keys without dots map to a single JSON path. Keys containing dots are
+    ambiguous: ``InMemorySaver`` compares them as literal mapping keys, while a
+    JSON path reads them as a nested lookup. Resolve the ambiguity the same way
+    ``InMemorySaver`` does — literal key first — and fall back to the nested
+    path so existing dotted-path filters keep working.
+
+    ``_validate_filter_key`` restricts keys to ``[a-zA-Z0-9_.-]``, so the key
+    can be embedded in a double-quoted JSON path label without escaping.
+    """
+    if "." not in query_key:
+        return f"json_extract(CAST(metadata AS TEXT), '$.{query_key}') {operator}"
+    literal_path = f'$."{query_key}"'
+    nested_path = f"$.{query_key}"
+    return (
+        "COALESCE("
+        f"json_extract(CAST(metadata AS TEXT), '{literal_path}'), "
+        f"json_extract(CAST(metadata AS TEXT), '{nested_path}'))"
+        f" {operator}"
+    )
+
+
 def _metadata_predicate(
     metadata_filter: dict[str, Any],
 ) -> tuple[Sequence[str], Sequence[Any]]:
@@ -66,9 +90,7 @@ def _metadata_predicate(
     for query_key, query_value in metadata_filter.items():
         _validate_filter_key(query_key)
         operator, param_value = _where_value(query_value)
-        predicates.append(
-            f"json_extract(CAST(metadata AS TEXT), '$.{query_key}') {operator}"
-        )
+        predicates.append(_json_extract_predicate(query_key, operator))
         param_values.append(param_value)
 
     return (predicates, param_values)
