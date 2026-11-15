@@ -92,6 +92,26 @@ def test_topic_accumulate() -> None:
     assert channel.get() == ["a", "b", "b", "c", "d", "d", "e"]
 
 
+def test_topic_accumulate_checkpoint_does_not_alias_channel() -> None:
+    channel = Topic(str, accumulate=True)
+    channel.update(["a"])
+
+    checkpoint = channel.checkpoint()
+    channel.update(["b"])
+
+    assert checkpoint == ["a"]
+
+
+def test_topic_accumulate_from_checkpoint_does_not_alias_source() -> None:
+    stored = ["a"]
+    channel = Topic(str, accumulate=True).from_checkpoint(stored)
+
+    channel.update(["b"])
+
+    assert stored == ["a"]
+    assert channel.get() == ["a", "b"]
+
+
 def test_binop() -> None:
     channel = BinaryOperatorAggregate(int, operator.add).from_checkpoint(MISSING)
     assert channel.ValueType is int

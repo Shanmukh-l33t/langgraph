@@ -9973,3 +9973,69 @@ async def test_delta_channel_async_write_ordering() -> None:
 
     state = await graph.aget_state(config)
     assert len(state.values["messages"]) == 6  # 3 human + 3 AI
+
+
+def test_topic_accumulate_async_durability_saves_each_superstep() -> None:
+    """A checkpoint keeps the topic values its own superstep produced.
+
+    `durability="async"` saves a checkpoint in a background thread after the
+    loop moved on, so a checkpoint that aliases the channel's live list gets
+    the values of a later superstep.
+    """
+
+    class GatedSaver(InMemorySaver):
+        """Holds each save until the run has taken a later superstep."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.release = threading.Event()
+
+        def put(
+            self,
+            config: RunnableConfig,
+            checkpoint: Checkpoint,
+            metadata: CheckpointMetadata,
+            new_versions: dict[str, str | int | float] | None = None,
+        ) -> RunnableConfig:
+            self.release.wait(timeout=10)
+            return super().put(config, checkpoint, metadata, new_versions)
+
+    saver = GatedSaver()
+    calls = 0
+
+    def increment(x: int) -> int:
+        nonlocal calls
+        calls += 1
+        if calls >= 3:
+            saver.release.set()
+        return x + 1
+
+    app = Pregel(
+        nodes={
+            "increment": NodeBuilder()
+            .subscribe_only("start")
+            .do(increment)
+            .write_to("start", "log")
+        },
+        channels={
+            "start": LastValue(int),
+            "log": Topic(int, accumulate=True),
+        },
+        input_channels="start",
+        output_channels="log",
+        checkpointer=saver,
+    )
+    config = {"configurable": {"thread_id": "1"}, "recursion_limit": 6}
+
+    with pytest.raises(GraphRecursionError):
+        app.invoke(0, config, durability="async")
+
+    saved = {
+        state.metadata["step"]: saver.get_tuple(state.config)
+        .checkpoint["channel_values"]
+        .get("log")
+        for state in app.get_state_history(config)
+    }
+    assert saved == {
+        step: None if step < 0 else list(range(1, step + 2)) for step in range(-1, 7)
+    }
