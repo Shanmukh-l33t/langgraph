@@ -314,19 +314,31 @@ class PostgresSaver(BasePostgresSaver):
         # inline primitive values in checkpoint table
         # others are stored in blobs table
         blob_values = {}
+        carried_primitives = {}
+        inline_primitives = self._should_inline_primitives()
         for k, v in checkpoint["channel_values"].items():
             if isinstance(v, _DeltaSnapshot):
                 blob_values[k] = copy["channel_values"].pop(k)
                 copy["channel_values"][k] = True
             elif v is None or isinstance(v, (str, int, float, bool)):
-                pass
+                if inline_primitives:
+                    continue
+                ver = checkpoint["channel_versions"].get(k)
+                if k not in new_versions and ver is None:
+                    # No version to store a blob under; keep the value inline.
+                    continue
+                blob_values[k] = copy["channel_values"].pop(k)
+                if k not in new_versions:
+                    # A primitive carried over from an inline row has no blob
+                    # yet, so write one at its current version.
+                    carried_primitives[k] = ver
             else:
                 blob_values[k] = copy["channel_values"].pop(k)
 
         with self._cursor(pipeline=True) as cur:
-            if blob_versions := {
-                k: v for k, v in new_versions.items() if k in blob_values
-            }:
+            blob_versions = {k: v for k, v in new_versions.items() if k in blob_values}
+            blob_versions.update(carried_primitives)
+            if blob_versions:
                 cur.executemany(
                     self.UPSERT_CHECKPOINT_BLOBS_SQL,
                     self._dump_blobs(

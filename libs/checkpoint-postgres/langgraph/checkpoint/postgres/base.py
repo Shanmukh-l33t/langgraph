@@ -16,6 +16,7 @@ from langgraph.checkpoint.base import (
     get_checkpoint_id,
     writes_sort_key,
 )
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.serde.types import TASKS
 from psycopg import AsyncCursor, Cursor
 from psycopg.rows import DictRow
@@ -425,9 +426,10 @@ def _build_delta_stage1_sql(
       `checkpoint_blobs`. `hb_i` ("has blob") probes for one. The probe hits
       that table's primary key `(thread_id, checkpoint_ns, channel, version)`
       exactly, so it is an index lookup per row per channel.
-    * **inline** — `None`, `str`, `int`, `float` and `bool` stay in the
-      checkpoint's own `channel_values` and get no blob row at all. `inline_i`
-      returns that value.
+    * **inline** — with the default serializer, `None`, `str`, `int`, `float`
+      and `bool` stay in the checkpoint's own `channel_values` and get no blob
+      row at all; other serializers store them as blobs. `inline_i` returns
+      the inline value.
 
     Testing only for a key in `channel_values` (the previous approach) missed
     blob-stored plain values, since `put` leaves an inline marker there for
@@ -693,9 +695,10 @@ class BasePostgresSaver(BaseCheckpointSaver[str]):
         a `DeltaChannelHistory` per requested channel.
 
         A seed comes from the blobs table when the walk found one there, and
-        otherwise from `seed_inline_by_ch` — `put` keeps `None`, `str`, `int`,
-        `float` and `bool` values in the checkpoint's own `channel_values` with
-        no blob row, so those never appear in `stage2_rows`.
+        otherwise from `seed_inline_by_ch` — with the default serializer `put`
+        keeps `None`, `str`, `int`, `float` and `bool` values in the
+        checkpoint's own `channel_values` with no blob row, so those never
+        appear in `stage2_rows`.
 
         The `seed` key is omitted when the walk reached root without finding a
         stored value, or when the seed blob is sentinel "empty" — in both cases
@@ -763,6 +766,14 @@ class BasePostgresSaver(BaseCheckpointSaver[str]):
                     entry["seed"] = seed_inline_by_ch[ch]
             result[ch] = entry
         return result
+
+    def _should_inline_primitives(self) -> bool:
+        """Whether primitives may stay inline in the checkpoint JSONB.
+
+        Only the default serializer roundtrips them there losslessly; any
+        other serializer (encryption, custom encoding) must see every value.
+        """
+        return type(self.serde) is JsonPlusSerializer
 
     def _dump_blobs(
         self,
