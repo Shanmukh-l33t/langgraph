@@ -177,6 +177,8 @@ def compose_as_dict(
     # API version of the base image
     api_version: str | None = None,
     engine_runtime_mode: str = "combined_queue_worker",
+    # Inline environment variables for the langgraph-api service
+    env: dict[str, str] | None = None,
 ) -> dict:
     """Create a docker compose file as a dictionary in YML style."""
     if postgres_uri is None:
@@ -235,6 +237,8 @@ def compose_as_dict(
     }
     if engine_runtime_mode == "distributed":
         api_environment["N_JOBS_PER_WORKER"] = '"0"'
+    if env:
+        api_environment.update({k: f'"{v}"' for k, v in env.items()})
 
     services["langgraph-api"] = {
         "ports": [f'"{port}:8000"'],
@@ -280,6 +284,7 @@ def compose(
     base_image: str | None = None,
     api_version: str | None = None,
     engine_runtime_mode: str = "combined_queue_worker",
+    env: dict[str, str] | None = None,
 ) -> str:
     """Create a docker compose file as a string."""
     compose_content = compose_as_dict(
@@ -290,6 +295,7 @@ def compose(
         base_image=base_image,
         api_version=api_version,
         engine_runtime_mode=engine_runtime_mode,
+        env=env,
     )
     compose_str = dict_to_yaml(compose_content)
     return compose_str

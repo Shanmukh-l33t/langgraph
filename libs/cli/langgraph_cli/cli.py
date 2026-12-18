@@ -1012,6 +1012,7 @@ def prepare_args_and_stdin(
 ) -> tuple[list[str], str]:
     assert config_path.exists(), f"Config file not found: {config_path}"
     # prepare args
+    env = config.get("env")
     stdin = langgraph_cli.docker.compose(
         capabilities,
         port=port,
@@ -1020,6 +1021,7 @@ def prepare_args_and_stdin(
         base_image=base_image,
         api_version=api_version,
         engine_runtime_mode=engine_runtime_mode,
+        env=env if isinstance(env, dict) else None,
     )
     args = [
         "--project-directory",

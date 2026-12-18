@@ -1812,8 +1812,6 @@ def config_to_compose(
 ) -> str:
     base_image = base_image or default_base_image(config)
 
-    env_vars = config["env"].items() if isinstance(config["env"], dict) else {}
-    env_vars_str = "\n".join(f'            {k}: "{v}"' for k, v in env_vars)
     env_file_str = (
         f"env_file: {config['env']}" if isinstance(config["env"], str) else ""
     )
@@ -1836,7 +1834,6 @@ def config_to_compose(
         watch_str = ""
     if image:
         return f"""
-{textwrap.indent(env_vars_str, "            ")}
         {env_file_str}
         {watch_str}
 """
@@ -1865,7 +1862,6 @@ def config_to_compose(
 {additional_contexts_str}"""
 
         result = f"""
-{textwrap.indent(env_vars_str, "            ")}
         {env_file_str}
         pull_policy: build
         build:

@@ -11,6 +11,7 @@ from unittest.mock import MagicMock
 
 import click
 import pytest
+import yaml
 from click.testing import CliRunner
 
 import langgraph_cli.deploy as deploy_module
@@ -249,6 +250,34 @@ services:
 """
     assert actual_args == expected_args
     assert clean_empty_lines(actual_stdin) == expected_stdin
+
+
+@pytest.mark.parametrize("image", [None, "agent:local"])
+def test_prepare_args_and_stdin_inline_env(tmp_path, image) -> None:
+    config_path = tmp_path / "langgraph.json"
+    (tmp_path / "agent.py").write_text("graph = None\n")
+    config_path.write_text(
+        json.dumps(
+            {
+                "dependencies": ["."],
+                "graphs": {"agent": "./agent.py:graph"},
+                "env": {"CUSTOM": "demo"},
+            }
+        )
+    )
+    config = validate_config(json.loads(config_path.read_text()))
+    _, compose = prepare_args_and_stdin(
+        capabilities=DEFAULT_DOCKER_CAPABILITIES,
+        config_path=config_path,
+        config=config,
+        docker_compose=None,
+        port=8000,
+        watch=False,
+        image=image,
+    )
+    environment = yaml.safe_load(compose)["services"]["langgraph-api"]["environment"]
+    assert environment["CUSTOM"] == "demo"
+    assert environment["REDIS_URI"] == "redis://langgraph-redis:6379"
 
 
 def test_version_option() -> None:

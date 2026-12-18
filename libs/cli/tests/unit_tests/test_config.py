@@ -2878,10 +2878,9 @@ def test_config_to_compose_simple_config():
     )
 
 
-def test_config_to_compose_env_vars():
+def test_config_to_compose_omits_inline_env():
     graphs = {"agent": "./agent.py:graph"}
-    expected_compose_stdin = f"""                        OPENAI_API_KEY: "key"
-        
+    expected_compose_stdin = f"""        
         pull_policy: build
         build:
             context: .
